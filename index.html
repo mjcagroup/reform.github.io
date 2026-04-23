@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MJCA forms — Panel de Administración</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- LOGIN SCREEN -->
+<div id="login-screen" class="screen">
+  <div class="login-card">
+    <div class="logo">
+      <span class="logo-icon">◈</span>
+      <h1>MJCA forms</h1>
+    </div>
+    <p class="subtitle">Formularios para eventos de MJCA</p>
+    <button id="btn-google-login" class="btn-primary btn-google">
+      <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20H24v8h11.3C33.6 33.5 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3 0 5.7 1.1 7.8 2.9l6-6C34.5 6.1 29.6 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20c10 0 19-7.2 19-20 0-1.3-.2-2.7-.4-4z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.5 16 19 13 24 13c3 0 5.7 1.1 7.8 2.9l6-6C34.5 6.1 29.6 4 24 4c-7.7 0-14.3 4.3-17.7 10.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-1.8 13.5-4.7l-6.3-5.3C29.3 35.5 26.8 36 24 36c-5.3 0-9.6-2.5-11.3-6L6 34.3C9.4 39.6 16.2 44 24 44z"/><path fill="#1565C0" d="M43.6 20H24v8h11.3c-.8 2.3-2.3 4.3-4.3 5.7l6.3 5.3C40.6 36.1 44 30.5 44 24c0-1.3-.2-2.7-.4-4z"/></svg>
+      Entrar con Google
+    </button>
+  </div>
+</div>
+
+<!-- ADMIN DASHBOARD -->
+<div id="admin-screen" class="screen hidden">
+  <header class="header">
+    <div class="header-left">
+      <span class="logo-icon">◈</span>
+      <span class="header-title">MJCA FORMS</span>
+    </div>
+    <div class="header-right">
+      <span id="user-name" class="user-name"></span>
+      <button id="btn-logout" class="btn-ghost">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <!-- Stats row -->
+    <div class="stats-row" id="stats-row">
+      <div class="stat-card">
+        <span class="stat-num" id="stat-forms">0</span>
+        <span class="stat-label">Formularios</span>
+      </div>
+      <div class="stat-card">
+        <span class="stat-num" id="stat-responses">0</span>
+        <span class="stat-label">Respuestas totales</span>
+      </div>
+    </div>
+
+    <!-- Form builder section -->
+    <section class="section">
+      <div class="section-header">
+        <h2>Crear nuevo formulario</h2>
+        <button id="btn-toggle-builder" class="btn-secondary">+ Nuevo</button>
+      </div>
+
+      <div id="builder-panel" class="builder-panel hidden">
+        <div class="form-group">
+          <label>Título del formulario</label>
+          <input type="text" id="form-title" placeholder="Ej: Encuesta de satisfacción" />
+        </div>
+        <div class="form-group">
+          <label>Descripción (opcional)</label>
+          <input type="text" id="form-desc" placeholder="Describe el propósito del formulario" />
+        </div>
+
+        <div class="fields-header">
+          <label>Campos</label>
+          <div class="add-field-buttons">
+            <button class="btn-chip" onclick="addField('text')">+ Texto</button>
+            <button class="btn-chip" onclick="addField('email')">+ Email</button>
+            <button class="btn-chip" onclick="addField('number')">+ Número</button>
+            <button class="btn-chip" onclick="addField('textarea')">+ Párrafo</button>
+            <button class="btn-chip" onclick="addField('select')">+ Opciones</button>
+            <button class="btn-chip" onclick="addField('checkbox')">+ Casillas</button>
+          </div>
+        </div>
+
+        <div id="fields-list" class="fields-list">
+          <div class="empty-fields">Agrega campos con los botones de arriba</div>
+        </div>
+
+        <div class="builder-actions">
+          <button id="btn-cancel-builder" class="btn-ghost">Cancelar</button>
+          <button id="btn-save-form" class="btn-primary">Guardar formulario</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- My forms list -->
+    <section class="section">
+      <h2>Mis formularios</h2>
+      <div id="forms-list" class="forms-list">
+        <div class="loading">Cargando...</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- RESPONSES MODAL -->
+<div id="responses-modal" class="modal-overlay hidden">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="modal-title">Respuestas</h2>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div id="modal-body" class="modal-body"></div>
+    <div class="modal-footer">
+      <button class="btn-secondary" onclick="exportCSV()">Exportar CSV</button>
+      <button class="btn-ghost" onclick="closeModal()">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, collection, addDoc, getDocs, deleteDoc, doc, query, where, orderBy, serverTimestamp, getCountFromServer }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import firebaseConfig from "./firebase-config.js";
+
+// Init Firebase
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const provider = new GoogleAuthProvider();
+
+let currentUser = null;
+let currentFormId = null;
+let currentResponses = [];
+let fields = [];
+let fieldCounter = 0;
+
+// ── Auth ─────────────────────────────────────────────────────
+document.getElementById("btn-google-login").addEventListener("click", () => {
+  signInWithPopup(auth, provider).catch(e => showToast("Error al iniciar sesión: " + e.message, "error"));
+});
+
+document.getElementById("btn-logout").addEventListener("click", () => {
+  signOut(auth);
+});
+
+onAuthStateChanged(auth, user => {
+  currentUser = user;
+  if (user) {
+    document.getElementById("login-screen").classList.add("hidden");
+    document.getElementById("admin-screen").classList.remove("hidden");
+    document.getElementById("user-name").textContent = user.displayName || user.email;
+    loadForms();
+  } else {
+    document.getElementById("login-screen").classList.remove("hidden");
+    document.getElementById("admin-screen").classList.add("hidden");
+  }
+});
+
+// ── Builder toggle ────────────────────────────────────────────
+document.getElementById("btn-toggle-builder").addEventListener("click", () => {
+  document.getElementById("builder-panel").classList.remove("hidden");
+  document.getElementById("btn-toggle-builder").classList.add("hidden");
+});
+
+document.getElementById("btn-cancel-builder").addEventListener("click", resetBuilder);
+
+// ── Add field ─────────────────────────────────────────────────
+window.addField = function(type) {
+  const emptyMsg = document.querySelector(".empty-fields");
+  if (emptyMsg) emptyMsg.remove();
+
+  fieldCounter++;
+  const id = `field-${fieldCounter}`;
+  fields.push({ id, type, label: "", required: false, options: [] });
+
+  const container = document.getElementById("fields-list");
+  const div = document.createElement("div");
+  div.className = "field-item";
+  div.dataset.fieldId = id;
+
+  const typeLabels = { text:"Texto corto", email:"Email", number:"Número", textarea:"Párrafo", select:"Opción única", checkbox:"Casillas múltiples" };
+
+  div.innerHTML = `
+    <div class="field-item-header">
+      <span class="field-type-badge">${typeLabels[type]}</span>
+      <button class="btn-remove" onclick="removeField('${id}')">✕</button>
+    </div>
+    <input type="text" placeholder="Pregunta / etiqueta" class="field-label-input" data-id="${id}" />
+    <label class="check-label">
+      <input type="checkbox" class="field-required" data-id="${id}" /> Obligatorio
+    </label>
+    ${(type === "select" || type === "checkbox") ? `
+    <div class="options-area" data-id="${id}">
+      <div class="options-list" id="opts-${id}"></div>
+      <button class="btn-chip" onclick="addOption('${id}')">+ Agregar opción</button>
+    </div>` : ""}
+  `;
+  container.appendChild(div);
+
+  div.querySelector(".field-label-input").addEventListener("input", e => {
+    const f = fields.find(f => f.id === id);
+    if (f) f.label = e.target.value;
+  });
+  div.querySelector(".field-required").addEventListener("change", e => {
+    const f = fields.find(f => f.id === id);
+    if (f) f.required = e.target.checked;
+  });
+};
+
+window.removeField = function(id) {
+  fields = fields.filter(f => f.id !== id);
+  document.querySelector(`[data-field-id="${id}"]`).remove();
+  if (fields.length === 0) {
+    document.getElementById("fields-list").innerHTML = '<div class="empty-fields">Agrega campos con los botones de arriba</div>';
+  }
+};
+
+window.addOption = function(fieldId) {
+  const f = fields.find(f => f.id === fieldId);
+  const optId = `opt-${Date.now()}`;
+  f.options.push({ id: optId, label: "" });
+
+  const list = document.getElementById(`opts-${fieldId}`);
+  const row = document.createElement("div");
+  row.className = "option-row";
+  row.dataset.optId = optId;
+  row.innerHTML = `
+    <input type="text" placeholder="Opción" class="option-input" />
+    <button class="btn-remove-sm" onclick="removeOption('${fieldId}','${optId}')">✕</button>
+  `;
+  list.appendChild(row);
+  row.querySelector(".option-input").addEventListener("input", e => {
+    const opt = f.options.find(o => o.id === optId);
+    if (opt) opt.label = e.target.value;
+  });
+};
+
+window.removeOption = function(fieldId, optId) {
+  const f = fields.find(f => f.id === fieldId);
+  f.options = f.options.filter(o => o.id !== optId);
+  document.querySelector(`[data-opt-id="${optId}"]`).remove();
+};
+
+// ── Save form ─────────────────────────────────────────────────
+document.getElementById("btn-save-form").addEventListener("click", async () => {
+  const title = document.getElementById("form-title").value.trim();
+  if (!title) { showToast("El formulario necesita un título", "error"); return; }
+  if (fields.length === 0) { showToast("Agrega al menos un campo", "error"); return; }
+
+  const invalidField = fields.find(f => !f.label.trim());
+  if (invalidField) { showToast("Todos los campos necesitan una etiqueta", "error"); return; }
+
+  const btn = document.getElementById("btn-save-form");
+  btn.textContent = "Guardando...";
+  btn.disabled = true;
+
+  try {
+    const cleanFields = fields.map(({ id, type, label, required, options }) => ({
+      type, label, required,
+      options: options.filter(o => o.label.trim()).map(o => o.label)
+    }));
+
+    await addDoc(collection(db, "forms"), {
+      title,
+      description: document.getElementById("form-desc").value.trim(),
+      fields: cleanFields,
+      ownerId: currentUser.uid,
+      ownerEmail: currentUser.email,
+      createdAt: serverTimestamp(),
+      responseCount: 0
+    });
+
+    showToast("Formulario guardado ✓");
+    resetBuilder();
+    loadForms();
+  } catch (e) {
+    showToast("Error al guardar: " + e.message, "error");
+  } finally {
+    btn.textContent = "Guardar formulario";
+    btn.disabled = false;
+  }
+});
+
+// ── Load forms ────────────────────────────────────────────────
+async function loadForms() {
+  const container = document.getElementById("forms-list");
+  container.innerHTML = '<div class="loading">Cargando...</div>';
+
+  try {
+    const q = query(
+      collection(db, "forms"),
+      where("ownerId", "==", currentUser.uid),
+      orderBy("createdAt", "desc")
+    );
+    const snap = await getDocs(q);
+    const baseUrl = "https://mjcagroup.github.io/reform.github.io/form.html";
+
+    if (snap.empty) {
+      container.innerHTML = '<div class="empty-state">No tienes formularios aún. ¡Crea el primero!</div>';
+      document.getElementById("stat-forms").textContent = "0";
+      return;
+    }
+
+    document.getElementById("stat-forms").textContent = snap.size;
+
+    let totalResp = 0;
+    const cards = await Promise.all(snap.docs.map(async docSnap => {
+      const data = docSnap.data();
+      const formId = docSnap.id;
+      const link = `${baseUrl}?id=${formId}`;
+
+      // count responses
+      const respSnap = await getCountFromServer(collection(db, "forms", formId, "responses"));
+      const count = respSnap.data().count;
+      totalResp += count;
+
+      return { formId, data, link, count };
+    }));
+
+    document.getElementById("stat-responses").textContent = totalResp;
+
+    container.innerHTML = "";
+    cards.forEach(({ formId, data, link, count }) => {
+      const card = document.createElement("div");
+      card.className = "form-card";
+      const date = data.createdAt ? new Date(data.createdAt.seconds * 1000).toLocaleDateString("es-SV") : "—";
+      card.innerHTML = `
+        <div class="form-card-body">
+          <div class="form-card-info">
+            <h3>${escapeHtml(data.title)}</h3>
+            <p>${escapeHtml(data.description || "Sin descripción")}</p>
+            <div class="form-meta">
+              <span>${data.fields.length} campo${data.fields.length !== 1 ? "s" : ""}</span>
+              <span>·</span>
+              <span>${count} respuesta${count !== 1 ? "s" : ""}</span>
+              <span>·</span>
+              <span>${date}</span>
+            </div>
+          </div>
+          <div class="form-card-actions">
+            <button class="btn-icon" title="Ver respuestas" onclick="viewResponses('${formId}','${escapeHtml(data.title)}')">📋</button>
+            <button class="btn-icon" title="Copiar link" onclick="copyLink('${link}')">🔗</button>
+            <button class="btn-icon btn-danger" title="Eliminar" onclick="deleteForm('${formId}')">🗑️</button>
+          </div>
+        </div>
+        <div class="form-link-row">
+          <span class="form-link-text">${link}</span>
+          <button class="btn-copy-small" onclick="copyLink('${link}')">Copiar</button>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  } catch (e) {
+    container.innerHTML = `<div class="empty-state error">Error al cargar: ${e.message}</div>`;
+  }
+}
+
+// ── View responses ────────────────────────────────────────────
+window.viewResponses = async function(formId, title) {
+  currentFormId = formId;
+  document.getElementById("modal-title").textContent = `Respuestas: ${title}`;
+  document.getElementById("modal-body").innerHTML = "<div class='loading'>Cargando...</div>";
+  document.getElementById("responses-modal").classList.remove("hidden");
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, "forms", formId, "responses"), orderBy("submittedAt", "desc"))
+    );
+
+    if (snap.empty) {
+      document.getElementById("modal-body").innerHTML = "<div class='empty-state'>Sin respuestas aún</div>";
+      currentResponses = [];
+      return;
+    }
+
+    currentResponses = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+    // Build table
+    const allKeys = new Set();
+    currentResponses.forEach(r => Object.keys(r.answers || {}).forEach(k => allKeys.add(k)));
+    const keys = [...allKeys];
+
+    let html = `<div class="table-wrap"><table class="resp-table">
+      <thead><tr>
+        <th>Fecha</th>
+        ${keys.map(k => `<th>${escapeHtml(k)}</th>`).join("")}
+      </tr></thead>
+      <tbody>`;
+
+    currentResponses.forEach(r => {
+      const date = r.submittedAt ? new Date(r.submittedAt.seconds * 1000).toLocaleString("es-SV") : "—";
+      html += `<tr>
+        <td class="date-cell">${date}</td>
+        ${keys.map(k => `<td>${escapeHtml(String(r.answers?.[k] ?? ""))}</td>`).join("")}
+      </tr>`;
+    });
+
+    html += `</tbody></table></div>`;
+    document.getElementById("modal-body").innerHTML = html;
+  } catch (e) {
+    document.getElementById("modal-body").innerHTML = `<div class='empty-state error'>Error: ${e.message}</div>`;
+  }
+};
+
+window.closeModal = function() {
+  document.getElementById("responses-modal").classList.add("hidden");
+};
+
+// ── Export CSV ────────────────────────────────────────────────
+window.exportCSV = function() {
+  if (!currentResponses.length) return;
+  const keys = [...new Set(currentResponses.flatMap(r => Object.keys(r.answers || {})))];
+  const rows = [["Fecha", ...keys]];
+  currentResponses.forEach(r => {
+    const date = r.submittedAt ? new Date(r.submittedAt.seconds * 1000).toLocaleString("es-SV") : "";
+    rows.push([date, ...keys.map(k => r.answers?.[k] ?? "")]);
+  });
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `respuestas-${currentFormId}.csv`;
+  a.click();
+};
+
+// ── Delete form ───────────────────────────────────────────────
+window.deleteForm = async function(formId) {
+  if (!confirm("¿Eliminar este formulario y todas sus respuestas? Esta acción no se puede deshacer.")) return;
+  try {
+    // Delete responses first
+    const respSnap = await getDocs(collection(db, "forms", formId, "responses"));
+    await Promise.all(respSnap.docs.map(d => deleteDoc(doc(db, "forms", formId, "responses", d.id))));
+    await deleteDoc(doc(db, "forms", formId));
+    showToast("Formulario eliminado");
+    loadForms();
+  } catch (e) {
+    showToast("Error al eliminar: " + e.message, "error");
+  }
+};
+
+// ── Copy link ─────────────────────────────────────────────────
+window.copyLink = function(link) {
+  navigator.clipboard.writeText(link).then(() => showToast("Link copiado ✓")).catch(() => {
+    prompt("Copia este link:", link);
+  });
+};
+
+// ── Helpers ───────────────────────────────────────────────────
+function resetBuilder() {
+  fields = [];
+  fieldCounter = 0;
+  document.getElementById("form-title").value = "";
+  document.getElementById("form-desc").value = "";
+  document.getElementById("fields-list").innerHTML = '<div class="empty-fields">Agrega campos con los botones de arriba</div>';
+  document.getElementById("builder-panel").classList.add("hidden");
+  document.getElementById("btn-toggle-builder").classList.remove("hidden");
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+function showToast(msg, type = "success") {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.className = `toast ${type}`;
+  t.classList.remove("hidden");
+  setTimeout(() => t.classList.add("hidden"), 3000);
+}
+</script>
+</body>
+</html>

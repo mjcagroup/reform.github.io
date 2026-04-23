@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Formulario</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="form-public-body">
+
+<div id="loading-screen" class="public-screen">
+  <div class="spinner"></div>
+  <p>Cargando formulario...</p>
+</div>
+
+<div id="error-screen" class="public-screen hidden">
+  <div class="public-card">
+    <span class="error-icon">⚠</span>
+    <h2>Formulario no encontrado</h2>
+    <p>El link puede ser incorrecto o el formulario fue eliminado.</p>
+  </div>
+</div>
+
+<div id="success-screen" class="public-screen hidden">
+  <div class="public-card">
+    <span class="success-icon">✓</span>
+    <h2>¡Respuesta enviada!</h2>
+    <p id="success-msg">Gracias por completar el formulario.</p>
+  </div>
+</div>
+
+<div id="form-screen" class="public-screen hidden">
+  <div class="public-form-wrapper">
+    <div class="public-form-header">
+      <span class="logo-icon-sm">◈</span>
+      <div>
+        <h1 id="pub-title">Cargando...</h1>
+        <p id="pub-desc"></p>
+      </div>
+    </div>
+
+    <form id="pub-form" class="public-form" novalidate>
+      <div id="pub-fields"></div>
+
+      <div class="pub-form-footer">
+        <button type="submit" id="btn-submit" class="btn-primary btn-full">Enviar respuesta</button>
+      </div>
+    </form>
+
+    <p class="powered-by">Creado con <span class="logo-icon-xs">◈</span> FormBuilder</p>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, doc, getDoc, addDoc, collection, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCWe9p1WPc0o8p5CG-E3oZsakqyNJs3UAs",
+  authDomain: "database-630d4.firebaseapp.com",
+  projectId: "database-630d4",
+  storageBucket: "database-630d4.firebasestorage.app",
+  messagingSenderId: "974860602412",
+  appId: "1:974860602412:web:2e81f330dea8718c141589"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+const params = new URLSearchParams(window.location.search);
+const formId = params.get("id");
+
+function show(id) {
+  ["loading-screen","error-screen","success-screen","form-screen"].forEach(s => {
+    document.getElementById(s).classList.toggle("hidden", s !== id);
+  });
+}
+
+if (!formId) {
+  show("error-screen");
+} else {
+  loadForm(formId);
+}
+
+async function loadForm(id) {
+  try {
+    const snap = await getDoc(doc(db, "forms", id));
+    if (!snap.exists()) { show("error-screen"); return; }
+
+    const data = snap.data();
+    document.title = data.title + " — FormBuilder";
+    document.getElementById("pub-title").textContent = data.title;
+    document.getElementById("pub-desc").textContent = data.description || "";
+
+    renderFields(data.fields || []);
+    show("form-screen");
+  } catch (e) {
+    document.getElementById("error-screen").querySelector("p").textContent = e.message;
+    show("error-screen");
+  }
+}
+
+function renderFields(fields) {
+  const container = document.getElementById("pub-fields");
+  container.innerHTML = "";
+
+  fields.forEach((field, i) => {
+    const div = document.createElement("div");
+    div.className = "pub-field";
+    const req = field.required ? ' <span class="req">*</span>' : "";
+    const name = `field_${i}`;
+
+    let input = "";
+    if (field.type === "textarea") {
+      input = `<textarea name="${name}" rows="4" ${field.required ? "required" : ""} placeholder="Tu respuesta..."></textarea>`;
+    } else if (field.type === "select") {
+      input = `<select name="${name}" ${field.required ? "required" : ""}>
+        <option value="">— Selecciona una opción —</option>
+        ${(field.options || []).map(o => `<option value="${escHtml(o)}">${escHtml(o)}</option>`).join("")}
+      </select>`;
+    } else if (field.type === "checkbox") {
+      input = `<div class="checkbox-group">
+        ${(field.options || []).map((o, j) => `
+          <label class="checkbox-label">
+            <input type="checkbox" name="${name}" value="${escHtml(o)}" />
+            ${escHtml(o)}
+          </label>`).join("")}
+      </div>`;
+    } else {
+      input = `<input type="${field.type}" name="${name}" ${field.required ? "required" : ""} placeholder="Tu respuesta..." />`;
+    }
+
+    div.innerHTML = `
+      <label class="pub-label">${escHtml(field.label)}${req}</label>
+      ${input}
+      <div class="field-error hidden" id="err-${name}">Este campo es obligatorio</div>
+    `;
+    container.appendChild(div);
+  });
+}
+
+// Form submission
+document.getElementById("pub-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.target;
+  const btn = document.getElementById("btn-submit");
+
+  // Validate
+  let valid = true;
+  form.querySelectorAll("[required]").forEach(el => {
+    const errEl = document.getElementById(`err-${el.name}`);
+    if (!el.value.trim()) {
+      valid = false;
+      errEl?.classList.remove("hidden");
+      el.classList.add("invalid");
+    } else {
+      errEl?.classList.add("hidden");
+      el.classList.remove("invalid");
+    }
+  });
+  if (!valid) return;
+
+  btn.textContent = "Enviando...";
+  btn.disabled = true;
+
+  try {
+    // Gather answers
+    const data = new FormData(form);
+    const answers = {};
+    const snap = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
+
+    // Re-fetch field labels for mapping
+    const formSnap = await getDoc(doc(db, "forms", formId));
+    const formData = formSnap.data();
+
+    formData.fields.forEach((field, i) => {
+      const name = `field_${i}`;
+      if (field.type === "checkbox") {
+        answers[field.label] = data.getAll(name).join(", ") || "";
+      } else {
+        answers[field.label] = data.get(name) || "";
+      }
+    });
+
+    await addDoc(collection(db, "forms", formId, "responses"), {
+      answers,
+      submittedAt: serverTimestamp(),
+      userAgent: navigator.userAgent.substring(0, 100)
+    });
+
+    show("success-screen");
+  } catch (err) {
+    btn.textContent = "Enviar respuesta";
+    btn.disabled = false;
+    alert("Error al enviar: " + err.message);
+  }
+});
+
+function escHtml(str) {
+  return String(str).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+</script>
+</body>
+</html>
